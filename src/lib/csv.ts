@@ -26,13 +26,15 @@ export function parseDelimitedText(text: string): {
 
   const rows: Record<string, string>[] = [];
   for (let i = 1; i < lines.length; i++) {
-    const line = lines[i].trim();
-    if (!line) continue;
+    const line = lines[i];
+    if (!line.trim()) continue; // don't trim for parsing: leading tabs are empty cells
 
     const values = parseLine(line, delimiter);
     const row: Record<string, string> = {};
     headers.forEach((header, idx) => {
-      row[header] = (values[idx] ?? "").trim();
+      const val = (values[idx] ?? "").trim();
+      // Duplicate headers: keep the first non-empty value.
+      if (!row[header]) row[header] = val;
     });
     rows.push(row);
   }
@@ -45,10 +47,24 @@ export function parseDelimitedText(text: string): {
 }
 
 function splitLines(text: string): string[] {
-  return text.split(/\r?\n/).filter((line, idx, arr) => {
-    if (idx === arr.length - 1 && !line.trim()) return false;
-    return true;
-  });
+  // Split on newlines that are outside double quotes, so quoted multi-line
+  // cells (common in remarks) stay in one record.
+  const lines: string[] = [];
+  let current = "";
+  let inQuotes = false;
+  for (let i = 0; i < text.length; i++) {
+    const ch = text[i];
+    if (ch === '"') inQuotes = !inQuotes;
+    if (!inQuotes && (ch === "\n" || ch === "\r")) {
+      if (ch === "\r" && text[i + 1] === "\n") i++;
+      lines.push(current);
+      current = "";
+      continue;
+    }
+    current += ch;
+  }
+  lines.push(current);
+  return lines.filter((line, idx, arr) => !(idx === arr.length - 1 && !line.trim()));
 }
 
 function detectDelimiter(headerLine: string): string {

@@ -16,13 +16,14 @@ import {
 } from "@/components/ui/sheet";
 import { parseDelimitedText } from "@/lib/csv";
 import {
+  findIgnoredColumns,
   getBulkImportTemplate,
   parseInventoryRows,
   parseLeadRows,
   type BulkRowError,
 } from "@/lib/bulkImport";
 import { useBulkCreateInventory } from "@/lib/queries/inventory";
-import { useBulkCreateLeads } from "@/lib/queries/leads";
+import { useBulkCreateLeads, useLeads } from "@/lib/queries/leads";
 import { useFieldDefinitions } from "@/lib/queries/fieldDefinitions";
 import { usePipelineStages } from "@/lib/queries/pipelineStages";
 import { useProjects } from "@/lib/queries/projects";
@@ -46,6 +47,7 @@ export function BulkImportSheet({
   const { data: customFields = [] } = useFieldDefinitions(entityType);
   const { data: stages = [] } = usePipelineStages();
   const { data: projects = [] } = useProjects();
+  const { data: existingLeads = [] } = useLeads();
   const bulkCreateLeads = useBulkCreateLeads();
   const bulkCreateInventory = useBulkCreateInventory();
 
@@ -62,7 +64,12 @@ export function BulkImportSheet({
     }
 
     if (entityType === "lead") {
-      const result = parseLeadRows(rows, stages, customFields);
+      const result = parseLeadRows(
+        rows,
+        stages,
+        customFields,
+        existingLeads.flatMap((l) => [l.phone])
+      );
       return {
         headers,
         rows,
@@ -82,7 +89,12 @@ export function BulkImportSheet({
       rowErrors: result.errors,
       warnings: result.warnings,
     };
-  }, [pasteText, entityType, stages, projects, customFields]);
+  }, [pasteText, entityType, stages, projects, customFields, existingLeads]);
+
+  const ignoredColumns = useMemo(
+    () => (parsed ? findIgnoredColumns(parsed.headers, entityType, customFields) : []),
+    [parsed, entityType, customFields]
+  );
 
   const isPending = bulkCreateLeads.isPending || bulkCreateInventory.isPending;
   const label = entityType === "lead" ? "Leads" : "Inventory";
@@ -221,6 +233,11 @@ export function BulkImportSheet({
                   </span>
                 )}
               </p>
+              {ignoredColumns.length > 0 && (
+                <p className="mt-2 text-xs text-amber-600">
+                  Ignored unrecognised columns: {ignoredColumns.join(", ")}
+                </p>
+              )}
               {parsed.parseErrors.length > 0 && (
                 <ul className="mt-2 space-y-1 text-xs text-destructive">
                   {parsed.parseErrors.map((err) => (
